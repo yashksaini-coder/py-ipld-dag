@@ -22,7 +22,7 @@ from __future__ import annotations
 import io
 import math
 import struct
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any, BinaryIO, cast
 
 import cbor2
@@ -38,6 +38,26 @@ _MULTIBASE_IDENTITY = b"\x00"
 # DAG-CBOR integers are CBOR major types 0 and 1 only (no bignum tags).
 _INT_MIN = -(2**64)
 _INT_MAX = 2**64 - 1
+
+
+# Tags cbor2 decodes itself, without calling ``tag_hook``. DAG-CBOR allows
+# none of them, and shared references (28/29) and string references (25/256)
+# let a few bytes expand into huge or cyclic values, so they are refused
+# before cbor2 acts on them. A tag added to cbor2 later would still be caught
+# by the Data Model check, but only after it has been decoded.
+# fmt: off
+_CBOR2_BUILTIN_TAGS = (
+    0, 1, 2, 3, 4, 5, 25, 28, 29, 30, 35, 36, 37, 52, 54,
+    100, 256, 258, 260, 261, 1004, 43000, 55799,
+)
+# fmt: on
+
+
+def _reject_tag(*_args: Any) -> Any:
+    raise ValueError("Unsupported CBOR tag in DAG-CBOR (only tag 42 is allowed)")
+
+
+_SEMANTIC_DECODERS = dict.fromkeys(_CBOR2_BUILTIN_TAGS, _reject_tag)
 
 
 class _RecordingReader(io.RawIOBase):
@@ -67,7 +87,8 @@ class DagCborCodec(BlockCodec):
     encoding of its value is rejected (spec "Strictness"). Pass
     ``strict=False`` to read historical, loosely encoded data; that relaxes
     only the rules the spec lists under "Decode strictness" (map key order,
-    shortest-form integers, lengths and tag 42, and float width).
+    shortest-form integers, lengths and tag 42, and float width). Duplicate
+    map keys are only detected when strict.
     """
 
     def __init__(self, strict: bool = True) -> None:
@@ -125,7 +146,12 @@ class DagCborCodec(BlockCodec):
 
     def _decode(self, stream: BinaryIO, consumed: Callable[[], bytes | bytearray]) -> IPLDNode:
         try:
-            node = cbor2.load(stream, tag_hook=_tag_hook)
+            node = cbor2.load(
+                stream,
+                tag_hook=_tag_hook,
+                semantic_decoders=_SEMANTIC_DECODERS,
+                allow_indefinite=False,
+            )
             if not self.strict:
                 # Still reject values outside the IPLD Data Model.
                 _prepare_for_cbor(node)
@@ -153,8 +179,8 @@ def _prepare_for_cbor(node: Any) -> Any:
         cid_bytes = node.buffer
         return cbor2.CBORTag(_CID_CBOR_TAG, _MULTIBASE_IDENTITY + cid_bytes)
 
-    if isinstance(node, dict):
-        validate_string_map_keys(node, context="DAG-CBOR map")
+    if isinstance(node, Mapping):
+        validate_string_map_keys(cast(dict[Any, Any], node), context="DAG-CBOR map")
         return {k: _prepare_for_cbor(v) for k, v in node.items()}
 
     if isinstance(node, (list, tuple)):

@@ -283,17 +283,20 @@ _ALWAYS_INVALID = [
     "c07819323032352d30352d32365431363a31383a31372d30343a3030",  # datetime tag
     "d82a5824" + _CID_HEX,  # CID without the 0x00 multibase prefix
     "d82a4100",  # CID tag with no CID in it
-]
-
-# Invalid, but only a strict decoder can tell: cbor2 normalises these away.
-_STRICT_ONLY_INVALID = [
     "bfff",  # indefinite-length map
     "9fff",
     "5fff",
     "7fff",
-    "a2616100616101",  # duplicate map keys
     "c24101",  # bignum holding a small value
     "d9d9f700",  # self-describing CBOR tag
+    "d81c8100",  # shareable tag
+    "d81c81d81d00",  # array that contains itself via a shared reference
+    "d81982d81c80d81d00",  # string-reference namespace
+]
+
+# Invalid, but only a strict decoder can tell: cbor2 keeps the last value.
+_STRICT_ONLY_INVALID = [
+    "a2616100616101",  # duplicate map keys
 ]
 
 
