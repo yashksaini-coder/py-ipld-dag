@@ -359,6 +359,6 @@ class DagCborEncodeStrictnessTestCase:
             encode([val])
 
     def test_rejects_non_ipld_kinds(self):
-        for val in (cbor2.undefined, cbor2.CBORSimpleValue(0), datetime.datetime.now(tz=datetime.UTC), {1, 2}):
+        for val in (cbor2.undefined, cbor2.CBORSimpleValue(0), datetime.date(2025, 5, 26), {1, 2}):
             with pytest.raises(TypeError):
                 encode({"x": val})
